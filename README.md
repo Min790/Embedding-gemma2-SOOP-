@@ -35,6 +35,10 @@ Google **EmbeddingGemma-2** + **Notesoop-STT-Ko-v2** 기반 **NVIDIA CUDA 3-Stag
 
 > 파이프라인 구조도는 [pipeline_flowchart.html](pipeline_flowchart.html)을 브라우저로 열면 확인할 수 있습니다.
 
+<img width="871" height="802" alt="image" src="https://github.com/user-attachments/assets/bd4e72c1-8d68-4195-8698-43d6b16f5cf7" />
+<img width="3120" height="4425" alt="cuda_stt_pipeline_flowchart_3x (1)" src="https://github.com/user-attachments/assets/f327d51d-0728-499d-b745-e3fec2b1109b" />
+
+
 ---
 
 ## 시스템 요구사항
