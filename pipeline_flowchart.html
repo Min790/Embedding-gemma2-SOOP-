@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NVIDIA CUDA 초고속 한국어 STT 파이프라인 흐름도 (실제 구현 반영)</title>
+  <!-- Pretendard 웹폰트 로드 -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css" />
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body {
+      font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, Roboto, 'Helvetica Neue', 'Segoe UI', 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', sans-serif;
+      background-color: #f8f9fa;
+      color: #111111;
+    }
+    /* SVG 내부 텍스트 선명도 유지 */
+    svg text {
+      font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Malgun Gothic', sans-serif;
+      user-select: none;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col items-center py-6 px-3 sm:px-6">
+
+  <!-- 상단 플로팅 툴바 -->
+  <header class="sticky top-4 z-20 w-full max-w-4xl bg-white/95 backdrop-blur border border-neutral-200 rounded-xl shadow-sm px-4 py-3 mb-6 flex flex-wrap items-center justify-between gap-3">
+    <div class="flex items-center gap-2.5">
+      <span class="inline-block w-2.5 h-2.5 rounded-full bg-neutral-900"></span>
+      <h1 class="text-sm sm:text-base font-bold text-neutral-900 tracking-tight">
+        EmbeddingGemma-2 · Notesoop-STT-Ko-v2 포터블 CUDA 파이프라인 흐름도
+      </h1>
+    </div>
+    <div class="flex items-center gap-2">
+      <button
+        id="btn-download-svg"
+        type="button"
+        class="px-3.5 py-2 text-xs sm:text-sm font-semibold text-neutral-800 bg-white border border-neutral-300 rounded-lg hover:bg-neutral-100 active:scale-[0.98] transition cursor-pointer"
+      >
+        SVG 다운로드
+      </button>
+      <button
+        id="btn-download-png"
+        type="button"
+        class="px-3.5 py-2 text-xs sm:text-sm font-semibold text-white bg-neutral-900 border border-neutral-900 rounded-lg hover:bg-neutral-800 active:scale-[0.98] transition cursor-pointer"
+      >
+        PNG 다운로드 (고해상도 3x)
+      </button>
+    </div>
+  </header>
+
+  <!-- 상태 알림 토스트 (alert 대체) -->
+  <div
+    id="toast"
+    class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-lg bg-neutral-900 text-white text-sm font-medium shadow-lg opacity-0 pointer-events-none transition-opacity duration-200"
+  ></div>
+
+  <!-- 메인 다이어그램 카드 -->
+  <main class="w-full max-w-5xl bg-white border border-neutral-200 rounded-2xl shadow-sm p-3 sm:p-6 overflow-x-auto flex justify-center">
+    <div class="w-full max-w-[1040px]">
+      <!-- 순수 인라인 SVG 흐름도 -->
+      <svg
+        id="flowchart-svg"
+        xmlns="http://www.w3.org/2000/svg"
+        viewBox="0 0 1040 1475"
+        class="w-full h-auto block bg-white"
+        role="img"
+        aria-label="EmbeddingGemma-2 및 Notesoop-STT-Ko-v2 기반 NVIDIA CUDA 비동기 타임라인 파이프라인 흐름도"
+      >
+        <defs>
+          <!-- 기본 검은색 화살촉 -->
+          <marker
+            id="arrow-solid"
+            viewBox="0 0 10 10"
+            refX="9"
+            refY="5"
+            markerWidth="7"
+            markerHeight="7"
+            orient="auto-start-reverse"
+          >
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#111111" />
+          </marker>
+
+          <!-- 점선/보조 화살촉 -->
+          <marker
+            id="arrow-muted"
+            viewBox="0 0 10 10"
+            refX="9"
+            refY="5"
+            markerWidth="7"
+            markerHeight="7"
+            orient="auto-start-reverse"
+          >
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#444444" />
+          </marker>
+
+          <style>
+            .box-io {
+              fill: #F2F2F2;
+              stroke: #111111;
+              stroke-width: 1.5;
+            }
+            .box-process {
+              fill: #FFFFFF;
+              stroke: #111111;
+              stroke-width: 1.5;
+            }
+            .box-control {
+              fill: #FFFFFF;
+              stroke: #111111;
+              stroke-width: 1.5;
+            }
+            .box-group {
+              fill: #F5F5F5;
+              stroke: #888888;
+              stroke-width: 1.5;
+              stroke-dasharray: 6 4;
+            }
+            .box-footer {
+              fill: #FAFAFA;
+              stroke: #BDBDBD;
+              stroke-width: 1.2;
+            }
+            .diamond {
+              fill: #FFFFFF;
+              stroke: #111111;
+              stroke-width: 1.5;
+            }
+            .line-main {
+              fill: none;
+              stroke: #111111;
+              stroke-width: 1.5;
+            }
+            .line-dashed {
+              fill: none;
+              stroke: #444444;
+              stroke-width: 1.4;
+              stroke-dasharray: 5 4;
+            }
+            .title-main {
+              font-size: 15.5px;
+              font-weight: 700;
+              fill: #111111;
+              text-anchor: middle;
+            }
+            .subtitle-main {
+              font-size: 12.5px;
+              font-weight: 400;
+              fill: #333333;
+              text-anchor: middle;
+            }
+            .group-label {
+              font-size: 13.5px;
+              font-weight: 700;
+              fill: #333333;
+              text-anchor: start;
+            }
+            .small-title {
+              font-size: 13.5px;
+              font-weight: 700;
+              fill: #111111;
+              text-anchor: middle;
+            }
+            .small-sub {
+              font-size: 11.5px;
+              font-weight: 400;
+              fill: #333333;
+              text-anchor: middle;
+            }
+            .badge-text {
+              font-size: 12px;
+              font-weight: 600;
+              fill: #222222;
+              text-anchor: middle;
+            }
+          </style>
+        </defs>
+
+        <!-- 순백색 배경 (내보내기용) -->
+        <rect x="0" y="0" width="1040" height="1475" fill="#FFFFFF" />
+
+        <!-- ======================================================= -->
+        <!-- 1. 상단 입력 소스 (URL / 로컬 파일 2경로 GUI)              -->
+        <!-- ======================================================= -->
+        <g id="node-inputs">
+          <!-- 좌측: URL 입력 -->
+          <rect x="80" y="24" width="410" height="64" rx="4" class="box-io" />
+          <text x="285" y="50" class="title-main">영상 링크 입력 (URL)</text>
+          <text x="285" y="72" class="subtitle-main">SOOP · 치지직 · 씨미 · YouTube 등 (링크만 수동 다운로드 지원)</text>
+
+          <!-- 우측: 로컬 파일 선택 -->
+          <rect x="550" y="24" width="410" height="64" rx="4" class="box-io" />
+          <text x="755" y="50" class="title-main">로컬 파일 선택 (단일 / 다중 파트)</text>
+          <text x="755" y="72" class="subtitle-main">.mp4 / .mkv / .m4a 등 · 동일 폴더 분할 파트 자동 감지</text>
+        </g>
+
+        <!-- 화살표: 입력 -> Stage 0 -->
+        <line x1="285" y1="88" x2="285" y2="146" class="line-main" marker-end="url(#arrow-solid)" />
+        <line x1="755" y1="88" x2="755" y2="146" class="line-main" marker-end="url(#arrow-solid)" />
+
+        <!-- ======================================================= -->
+        <!-- 2. Stage 0: 미디어 준비 & SOOP 분할 VOD 자동 병합          -->
+        <!-- ======================================================= -->
+        <g id="group-stage0">
+          <rect x="40" y="108" width="960" height="144" rx="6" class="box-group" />
+          <text x="62" y="132" class="group-label">Stage 0: 미디어 준비 &amp; 분할 VOD 자동 병합 (AppData/Temp 미사용)</text>
+
+          <!-- 좌측: 최저화질/오디오 우선 다운로드 + 분할 병합 -->
+          <rect x="80" y="148" width="410" height="86" rx="4" class="box-process" />
+          <text x="285" y="173" class="small-title">오디오 우선 / 최저 화질 다운로드 (downloads/)</text>
+          <text x="285" y="195" class="small-sub">worstaudio 우선 추출 · 치지직 최저 HLS 커스텀 병합</text>
+          <text x="285" y="216" class="small-sub">SOOP 분할(part 1..N) → FFmpeg -vn -c:a copy (.m4a) 병합 후 파트 정리</text>
+
+          <!-- 우측: 로컬 다중 파트 병합 -->
+          <rect x="550" y="148" width="410" height="86" rx="4" class="box-process" />
+          <text x="755" y="173" class="small-title">로컬 경로 직접 전달 / 분할 파트 자동 병합</text>
+          <text x="755" y="195" class="small-sub">단일 파일 즉시 분석 · 다중 파트 FFmpeg 무손실 오디오 병합</text>
+          <text x="755" y="216" class="small-sub">연속 타임라인 보장 · 로컬 원본 파트 파일은 보존</text>
+        </g>
+
+        <!-- 합류 화살표: Stage 0 -> Stage 1 -->
+        <polyline points="285,234 285,270 480,270" class="line-main" />
+        <polyline points="755,234 755,270 480,270" class="line-main" />
+        <line x1="480" y1="270" x2="480" y2="338" class="line-main" marker-end="url(#arrow-solid)" />
+
+        <!-- ======================================================= -->
+        <!-- 3. Stage 1: CPU 생산자 (Producer Thread)                 -->
+        <!-- ======================================================= -->
+        <g id="group-stage1">
+          <rect x="40" y="292" width="960" height="332" rx="6" class="box-group" />
+          <text x="62" y="318" class="group-label">Stage 1: CPU 생산자 (Producer Thread)</text>
+
+          <!-- Box 1: FFmpeg 스트리밍 추출 -->
+          <rect x="260" y="340" width="440" height="66" rx="4" class="box-process" />
+          <text x="480" y="367" class="title-main">FFmpeg 스트리밍 추출 (bin/ffmpeg.exe 동봉)</text>
+          <text x="480" y="390" class="subtitle-main">1시간 단위(3,600s) · 16kHz Mono PCM · 완료 체크포인트 블록 스킵</text>
+
+          <!-- 화살표: Box 1 -> Box 2 -->
+          <line x1="480" y1="406" x2="480" y2="434" class="line-main" marker-end="url(#arrow-solid)" />
+
+          <!-- Box 2: Silero VAD (ONNX) -->
+          <rect x="260" y="436" width="440" height="66" rx="4" class="box-process" />
+          <text x="480" y="463" class="title-main">Silero VAD (ONNX)</text>
+          <text x="480" y="486" class="subtitle-main">무음·BGM 스킵 · 최대 20초 컷팅 (초과 시 RMS 저에너지 지점 안전 분할)</text>
+
+          <!-- 화살표: Box 2 -> Box 3 -->
+          <line x1="480" y1="502" x2="480" y2="530" class="line-main" marker-end="url(#arrow-solid)" />
+
+          <!-- Box 3: CPU Mel & Length Bucketing & Queue 1 -->
+          <rect x="260" y="532" width="440" height="66" rx="4" class="box-process" />
+          <text x="480" y="559" class="title-main">CPU Mel 전처리 · Length Bucketing &amp; Queue 1</text>
+          <text x="480" y="582" class="subtitle-main">64-token 유사 길이 버킷 정렬 · pin_memory=True 비동기 적재</text>
+        </g>
+
+        <!-- 화살표: Stage 1 (Queue 1) -> Stage 2 (GPU 추론) -->
+        <line x1="480" y1="598" x2="480" y2="710" class="line-main" marker-end="url(#arrow-solid)" />
+
+        <!-- ======================================================= -->
+        <!-- 4. Stage 2: NVIDIA GPU 소비자 (CUDA Worker Thread)       -->
+        <!-- ======================================================= -->
+        <g id="group-stage2">
+          <rect x="40" y="660" width="960" height="218" rx="6" class="box-group" />
+          <text x="62" y="686" class="group-label">Stage 2: NVIDIA GPU 소비자 (CUDA Worker Thread)</text>
+
+          <!-- 메인 GPU 추론 박스 -->
+          <rect x="260" y="712" width="440" height="86" rx="4" class="box-process" />
+          <text x="480" y="738" class="title-main">EmbeddingGemma-2 + Notesoop-STT-Ko-v2 추론</text>
+          <text x="480" y="761" class="subtitle-main">non_blocking=True 전송 · CUDA BF16 배치 · MRL 256d GPU 유지</text>
+          <text x="480" y="782" class="small-sub">Top-32 Logits &amp; Argmax 추출 후 즉시 CPU 메모리 오프로드</text>
+
+          <!-- 우측 제어 박스: VRAM 자동 배치 계산 -->
+          <rect x="752" y="700" width="224" height="64" rx="4" class="box-control" />
+          <text x="864" y="726" class="small-title">VRAM 자동 배치 계산</text>
+          <text x="864" y="748" class="small-sub">가용 VRAM 조회 → 4의 배수 정렬 (4~64)</text>
+
+          <!-- 화살표: VRAM 자동 배치 계산 -> GPU 추론 박스 -->
+          <line x1="752" y1="732" x2="702" y2="732" class="line-main" marker-end="url(#arrow-solid)" />
+
+          <!-- OOM 분기 다이아몬드 -->
+          <polygon points="864,792 914,818 864,844 814,818" class="diamond" />
+          <text x="864" y="822" class="badge-text">OOM?</text>
+
+          <!-- 점선 화살표: GPU 추론 박스 -> OOM? 다이아몬드 -->
+          <polyline
+            points="700,774 726,774 726,818 812,818"
+            class="line-dashed"
+            marker-end="url(#arrow-muted)"
+          />
+
+          <!-- 점선 폴백 루프: OOM? -> VRAM 자동 배치 계산 -->
+          <polyline
+            points="914,818 986,818 986,732 978,732"
+            class="line-dashed"
+            marker-end="url(#arrow-muted)"
+          />
+          <!-- 폴백 설명 라벨 -->
+          <rect x="738" y="848" width="252" height="18" rx="2" fill="#F5F5F5" />
+          <text x="864" y="861" class="small-sub" style="font-size: 11px; fill: #444444;">OOM 시 empty_cache() + 배치 1/2 자동 축소 재시도</text>
+        </g>
+
+        <!-- 화살표: Stage 2 -> Stage 3 + Queue 2 라벨 -->
+        <line x1="480" y1="798" x2="480" y2="974" class="line-main" marker-end="url(#arrow-solid)" />
+        <rect x="328" y="892" width="304" height="28" rx="4" fill="#FFFFFF" stroke="#888888" stroke-width="1" />
+        <text x="480" y="910" class="badge-text">Queue 2 (압축 Top-32 Logits · Argmax 비동기 전달)</text>
+
+        <!-- ======================================================= -->
+        <!-- 5. Stage 3: CPU 후처리 (Multiprocessing Pool)            -->
+        <!-- ======================================================= -->
+        <g id="group-stage3">
+          <rect x="40" y="934" width="960" height="338" rx="6" class="box-group" />
+          <text x="62" y="960" class="group-label">Stage 3: CPU 후처리 (ProcessPoolExecutor · CPU 코어 60%)</text>
+
+          <!-- Box 1: Native C++17 Beam Search + KenLM 5-gram + CTC 오프셋 -->
+          <rect x="260" y="976" width="440" height="78" rx="4" class="box-process" />
+          <text x="480" y="1001" class="title-main">C++17 Beam Search + KenLM 5-gram + CTC 오프셋</text>
+          <text x="480" y="1023" class="small-sub">동봉 바이너리: fast_beam_search_v3.dll + kenlm.pyd (한글경로 패치)</text>
+          <text x="480" y="1043" class="small-sub">단어 정렬 · 절대 시간(블록+VAD+CTC) 환산 (미지원 시 Greedy 폴백)</text>
+
+          <!-- 화살표: Box 1 -> Box 2 -->
+          <line x1="480" y1="1054" x2="480" y2="1080" class="line-main" marker-end="url(#arrow-solid)" />
+
+          <!-- Box 2: kiwipiepy 문장 분리 -->
+          <rect x="260" y="1082" width="440" height="66" rx="4" class="box-process" />
+          <text x="480" y="1109" class="title-main">kiwipiepy 문장 분리</text>
+          <text x="480" y="1132" class="subtitle-main">2.5초 휴지 기준 발화 묶음 · 문장별 시작/종료 시간 매핑</text>
+
+          <!-- 화살표: Box 2 -> Box 3 -->
+          <line x1="480" y1="1148" x2="480" y2="1174" class="line-main" marker-end="url(#arrow-solid)" />
+
+          <!-- Box 3: 체크포인트 저장 & 실시간 미리보기 -->
+          <rect x="260" y="1176" width="440" height="66" rx="4" class="box-process" />
+          <text x="480" y="1203" class="title-main">1시간 체크포인트 저장 &amp; GUI 실시간 반영</text>
+          <text x="480" y="1226" class="subtitle-main">block_XXX.json / .srt 원자적 저장 (중단 후 이어하기 지원)</text>
+        </g>
+
+        <!-- 화살표: Stage 3 -> 최종 결과물 -->
+        <line x1="480" y1="1242" x2="480" y2="1302" class="line-main" marker-end="url(#arrow-solid)" />
+
+        <!-- ======================================================= -->
+        <!-- 6. 하단 최종 결과물 노드 & 임시 파일 정리 옵션             -->
+        <!-- ======================================================= -->
+        <g id="node-output">
+          <rect x="220" y="1304" width="520" height="72" rx="4" class="box-io" />
+          <text x="480" y="1332" class="title-main">최종 결과물 &amp; 수동 내보내기</text>
+          <text x="480" y="1356" class="subtitle-main">문장별 타임스탬프 대본 (.txt / .srt / .json) · 복사/수동 저장 → AI 하이라이트 분석</text>
+
+          <!-- 우측 점선 연결: 임시 다운로드 정리 -->
+          <line x1="740" y1="1340" x2="770" y2="1340" class="line-dashed" marker-end="url(#arrow-muted)" />
+          <rect x="772" y="1306" width="228" height="68" rx="4" class="box-control" />
+          <text x="886" y="1330" class="small-title">임시 파일 자동 정리 (옵션)</text>
+          <text x="886" y="1350" class="small-sub">GUI 체크박스 ON 시 다운로드·병합</text>
+          <text x="886" y="1366" class="small-sub">임시 파일 분석 후 자동 삭제</text>
+        </g>
+
+        <!-- ======================================================= -->
+        <!-- 7. 하단 포터블 런타임 패키지 정보 배너                     -->
+        <!-- ======================================================= -->
+        <g id="node-portable-footer">
+          <rect x="40" y="1402" width="960" height="44" rx="5" class="box-footer" />
+          <text x="520" y="1429" class="badge-text" style="fill: #333333;">
+            완전 포터블 구성: Python 3.11 + CUDA PyTorch + FFmpeg + EmbeddingGemma-2/Notesoop 모델 + KenLM/C++ 바이너리 내장 (폴더 복사 후 run.bat 즉시 실행)
+          </text>
+        </g>
+      </svg>
+    </div>
+  </main>
+
+  <script>
+    /**
+     * 간단한 알림 토스트 표시 (alert 대신 사용)
+     */
+    function showToast(message) {
+      const toast = document.getElementById('toast');
+      toast.textContent = message;
+      toast.classList.remove('opacity-0');
+      toast.classList.add('opacity-100');
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => {
+        toast.classList.remove('opacity-100');
+        toast.classList.add('opacity-0');
+      }, 2400);
+    }
+
+    /**
+     * 내보내기용 직렬화 SVG 문자열 생성
+     */
+    function getSerializedSvg() {
+      const svgEl = document.getElementById('flowchart-svg');
+      const clone = svgEl.cloneNode(true);
+      clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+      clone.setAttribute('width', '1040');
+      clone.setAttribute('height', '1475');
+
+      const serializer = new XMLSerializer();
+      return '<?xml version="1.0" encoding="UTF-8"?>\n' + serializer.serializeToString(clone);
+    }
+
+    /**
+     * SVG 파일 다운로드
+     */
+    document.getElementById('btn-download-svg').addEventListener('click', () => {
+      try {
+        const svgString = getSerializedSvg();
+        const blob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'cuda_stt_pipeline_flowchart.svg';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+
+        showToast('SVG 파일이 다운로드되었습니다.');
+      } catch (err) {
+        console.error(err);
+        showToast('SVG 내보내기 중 오류가 발생했습니다.');
+      }
+    });
+
+    /**
+     * 고해상도 3x PNG 파일 다운로드 (순백색 배경)
+     */
+    document.getElementById('btn-download-png').addEventListener('click', () => {
+      try {
+        const scale = 3;
+        const width = 1040;
+        const height = 1475;
+        const svgString = getSerializedSvg();
+        const svgBlob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
+        const url = URL.createObjectURL(svgBlob);
+
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          canvas.width = width * scale;
+          canvas.height = height * scale;
+
+          const ctx = canvas.getContext('2d');
+          // 순백색 배경 채우기
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+          ctx.scale(scale, scale);
+          ctx.drawImage(img, 0, 0, width, height);
+          URL.revokeObjectURL(url);
+
+          canvas.toBlob((blob) => {
+            if (!blob) {
+              showToast('PNG 변환에 실패했습니다.');
+              return;
+            }
+            const pngUrl = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = pngUrl;
+            a.download = 'cuda_stt_pipeline_flowchart_3x.png';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(pngUrl);
+
+            showToast('고해상도 PNG (3120×4425)가 다운로드되었습니다.');
+          }, 'image/png');
+        };
+
+        img.onerror = () => {
+          URL.revokeObjectURL(url);
+          showToast('이미지 렌더링 중 오류가 발생했습니다.');
+        };
+
+        img.src = url;
+      } catch (err) {
+        console.error(err);
+        showToast('PNG 내보내기 중 오류가 발생했습니다.');
+      }
+    });
+  </script>
+</body>
+</html>

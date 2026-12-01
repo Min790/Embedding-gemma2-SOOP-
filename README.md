@@ -1,4 +1,3 @@
-[README.md](https://github.com/user-attachments/files/35685336/README.md)
 # Embedding-gemma2-SOOP- (초고속 한국어 VOD 타임라인 추출기)
 
 Google **EmbeddingGemma-2** + **Notesoop-STT-Ko-v2** 기반 **NVIDIA CUDA 3-Stage 비동기 타임라인 분석기**입니다.

@@ -1,0 +1,24 @@
+# Bundled portable runtime & virtual environments (too large for GitHub)
+python/
+.venv/
+venv/
+
+# Auto-downloaded models & Hugging Face / Torch caches
+models/
+
+# Bundled FFmpeg binary (auto-resolved via imageio-ffmpeg or PATH when cloned)
+bin/ffmpeg.exe
+bin/*.exe
+
+# User downloads & generated outputs
+downloads/
+outputs/
+
+# Python caches & temporary files
+__pycache__/
+*.py[cod]
+!prebuilt/*.pyd
+*$py.class
+*.tmp
+_verify_*
+_py_standalone.tar.gz
